@@ -36,6 +36,11 @@
     "legend_pii": "Persoonlijk",
     "legend_pci": "Financieel",
     "legend_token": "Token",
+    "review_warning": "⚠️ Controleer de tekst voor je hem in een AI plakt: er kan een gegeven doorglippen.",
+    "history_save": "Mijn originele teksten op dit apparaat bewaren",
+    "history_save_hint": "Uit: het concept en de geschiedenis verdwijnen als je het tabblad sluit. Aan: ze worden hier onversleuteld bewaard.",
+    "toast_history_on": "Geschiedenis aan: je teksten worden op dit apparaat bewaard.",
+    "toast_history_off": "Geschiedenis uit en van dit apparaat verwijderd.",
     "history_title": "Recente gesprekken",
     "history_clear": "Gesprekken wissen",
     "history_empty": "Nog geen opgeschoonde gesprekken.",
@@ -68,6 +73,8 @@
     "toast_cleared": "Alles gewist.",
     "toast_undo": "Actie ongedaan gemaakt.",
     "toast_copied": "Resultaat gekopieerd naar klembord.",
+    "toast_copied_full": "Het volledige rapport bevat de originele gegevens: plak het niet in een AI.",
+    "toast_entities_failed": "Het namenwoordenboek is niet geladen: herlaad de pagina, namen worden niet verborgen.",
     "toast_copy_fail": "Kopiëren mislukt. Selecteer de tekst handmatig.",
     "toast_exported": "Geëxporteerd als {filename}",
     "toast_imported": "Bestand \"{name}\" geladen.",
@@ -525,8 +532,8 @@
       "label": "Land in oorspronkelijke spelling via woordenboek"
     },
     "phone_be_national": {
-      "name": "Belgische telefoon op context",
-      "label": "Belgisch telefoonnummer met label"
+      "name": "Nationaal telefoonnummer (0…)",
+      "label": "Belgisch, Frans, Nederlands of Brits nationaal nummer"
     },
     "address_be_street_context": {
       "name": "BE/NL/EN-adres op label",

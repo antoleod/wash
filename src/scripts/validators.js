@@ -28,7 +28,7 @@ export function luhn(value) {
 
 /** IBAN mod-97 (ISO 13616 / 7064). */
 export function ibanValid(value) {
-    const s = String(value).replace(/[\s\-]/g, '').toUpperCase();
+    const s = String(value).replace(/[\s\-.]/g, '').toUpperCase();
     if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
     // Move the 4 leading chars to the end, expand letters to numbers (A=10..Z=35).
     const rearranged = s.slice(4) + s.slice(0, 4);
@@ -43,6 +43,61 @@ export function ibanValid(value) {
         remainder = Number(String(remainder) + expanded.slice(i, i + 7)) % 97;
     }
     return remainder === 1;
+}
+
+// Total IBAN length per country (SWIFT registry).
+const IBAN_LENGTH = {
+    BE: 16, FR: 27, ES: 24, NL: 18, LU: 20, DE: 22, GB: 22, IT: 27, PT: 25, IE: 22, CH: 21, AT: 20,
+    DK: 18, SE: 24, NO: 15, FI: 18, PL: 28, CZ: 24, SK: 24, HU: 28, RO: 24, BG: 22, GR: 27, HR: 21,
+    SI: 19, EE: 20, LV: 21, LT: 20, CY: 28, MT: 31, MC: 27, AD: 24, LI: 21, SM: 27, IS: 26, TR: 26,
+};
+
+/**
+ * The IBAN at the start of `value`, without whatever followed it, or ''.
+ * Loose regexes swallow the next word ("BE68 5390 0754 7034 BIC"); the country
+ * fixes the real length. A well-formed IBAN with a wrong check digit still counts
+ * (typo or not, it is somebody's account) when written in capitals.
+ */
+export function ibanPrefix(value) {
+    const s = String(value);
+    const cut = (n) => {
+        let seen = 0, i = 0;
+        while (i < s.length && seen < n) if (/[A-Za-z0-9]/.test(s[i++])) seen++;
+        return seen === n && !/[A-Za-z0-9]/.test(s[i] || '') ? s.slice(0, i) : '';
+    };
+    const expected = IBAN_LENGTH[s.slice(0, 2).toUpperCase()];
+    if (expected) {
+        const candidate = cut(expected);
+        const digits = candidate.replace(/\D/g, '').length;
+        return ibanValid(candidate) || (/^[A-Z]{2}/.test(candidate) && digits >= expected * 0.6) ? candidate : '';
+    }
+    for (let n = s.replace(/[^A-Za-z0-9]/g, '').length; n >= 15; n--) {
+        const candidate = cut(n);
+        if (candidate && ibanValid(candidate)) return candidate;
+    }
+    return '';
+}
+
+/** 4-4-4-4 with separators and a card-network first digit: a card even if mistyped. */
+export function looksLikeGroupedCard(value) {
+    return /^[2-6]\d{3}([ \-])\d{4}\1\d{4}\1\d{4}$/.test(String(value));
+}
+
+/** Belgian national number: formatted always counts; bare digits need the mod-97 check. */
+export function rrnBe(value) {
+    const s = String(value);
+    if (/^\d{2}\.\d{2}\.\d{2}-\d{3}\.\d{2}$/.test(s)) return true;
+    const d = s.replace(/\D/g, '');
+    if (d.length !== 11 || Number(d.slice(2, 4)) > 12 || Number(d.slice(4, 6)) > 31) return false;
+    const check = Number(d.slice(9));
+    return [d.slice(0, 9), '2' + d.slice(0, 9)].some(base => 97 - (Number(base) % 97) === check);
+}
+
+const BIC_COUNTRIES = new Set('BE FR ES NL LU DE GB IT PT IE CH AT DK SE NO FI PL CZ RO GR US'.split(' '));
+
+/** Any 8-letter capitalised word has the BIC shape; the country code tells them apart. */
+export function bicLike(value) {
+    return BIC_COUNTRIES.has(String(value).slice(4, 6));
 }
 
 /** Shannon entropy of a string, in bits per character. */
@@ -147,6 +202,8 @@ const VALIDATORS = {
     iban:        ibanValid,
     dniNie:      dniNieValid,
     highEntropy,
+    rrnBe,
+    bic:         bicLike,
 };
 
 /**

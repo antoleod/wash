@@ -2514,3 +2514,31 @@ details[open] .patterns-summary > span:first-child::before {
         animation: none !important;
     }
 }
+
+/* ── Aviso de revisión + interruptor del historial ───────────── */
+.review-warning {
+    margin: 8px 0 10px;
+    padding: 7px 10px;
+    border-left: 3px solid #d97706;
+    border-radius: 4px;
+    background: rgba(217, 119, 6, .1);
+    color: var(--color-text-primary);
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+.panel-collapsed .review-warning { display: none; }
+.history-save {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.history-save input { width: 18px; height: 18px; flex: none; }
+.history-save-hint {
+    margin: 2px 0 10px;
+    font-size: 0.78rem;
+    color: var(--color-text-secondary);
+}

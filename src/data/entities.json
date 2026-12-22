@@ -20,7 +20,13 @@
       "Rodrigo", "Margarita", "Nicolás", "Valentina", "Bruno", "Regina",
       "Hugo", "Daniela", "Mateo", "Emma", "Lucas", "Valentina", "Liam",
       "Camila", "Sebastián", "Valeria", "Santiago", "Isabella", "Emilio",
-      "Renata", "Ignacio", "Florencia", "Esteban", "Viviana", "Facundo"
+      "Renata", "Ignacio", "Florencia", "Esteban", "Viviana", "Facundo",
+      "José", "Josefa", "Joaquín", "Alfonso", "Alfredo", "Alberto", "Francisco", "Francisca", "Gabriel",
+      "Gabriela", "Julio", "Julia", "Julián", "Gustavo", "Leonardo", "Lorenzo", "Marina", "Mónica",
+      "Noelia", "Paula", "Raquel", "Ricardo", "Samuel", "Susana", "Vicente", "Yolanda", "Aitor",
+      "Aitana", "Begoña", "Belén", "Estefanía", "Fátima", "Inmaculada", "Jaime", "Jesús", "Jimena",
+      "Leonor", "Macarena", "Marcos", "Marcelo", "Matías", "Miriam", "Nerea", "Noa", "Ximena",
+      "Zaira"
     ],
     "fr": [
       "Jean", "Pierre", "Michel", "André", "Philippe", "Marie", "Isabelle",
@@ -39,7 +45,13 @@
       "Jeanne", "Elisa", "Anaïs", "Laetitia", "Sabine", "Odile", "Brigitte",
       "Colette", "Denise", "Geneviève", "Madeleine", "Michèle", "Renée",
       "Simone", "Yvette", "Gilbert", "Bernard", "Claude", "Francis", "Gérard",
-      "Henri", "Hervé", "Jacques", "Marcel", "Maurice", "Raymond", "René"
+      "Henri", "Hervé", "Jacques", "Marcel", "Maurice", "Raymond", "René",
+      "Kévin", "Jérôme", "Jérémy", "Grégory", "Cédric", "Fabrice", "Fabien", "Franck", "Gaëtan",
+      "Gilles", "Guy", "Jean-Marc", "Joël", "Karine", "Laurence", "Lionel", "Ludivine", "Marion",
+      "Mathilde", "Mélanie", "Muriel", "Nadine", "Nicole", "Pascal", "Pascale", "Régis", "Rémi",
+      "Rémy", "Roger", "Roland", "Sylvain", "Tanguy", "Thibault", "Yann", "Yannick", "Yves",
+      "Audrey", "Anne", "Agathe", "Adèle", "Aline", "Ambre", "Axel", "Bastien", "Damien",
+      "Delphine", "Dominique", "Emmanuel", "Emmanuelle", "Estelle", "Étienne", "Gaëlle", "Gauthier"
     ],
     "nl": [
       "Jan", "Pieter", "Willem", "Anna", "Maria", "Johan", "Hendrik", "Cornelis",
@@ -57,7 +69,10 @@
       "Adriaan", "Arnold", "Bert", "Cees", "Eduard", "Erik", "Geert",
       "Gerard", "Hugo", "Jaap", "Joop", "Karel", "Leon", "Luc", "Mark",
       "Michiel", "Nico", "Paul", "Peter", "Rene", "Rick", "Simon", "Theo",
-      "Vincent", "Walter", "Wim", "Arjan", "Barend", "Bjorn", "Chris"
+      "Vincent", "Walter", "Wim", "Arjan", "Barend", "Bjorn", "Chris",
+      "Joris", "Sander", "Koen", "Kris", "Lotte", "Annelies", "Ilse", "Ingrid", "Lieve",
+      "Liesbeth", "Marijke", "Mieke", "Veerle", "Ellen", "Evelien", "Bart", "Kurt", "Filip",
+      "Frederik"
     ],
     "en": [
       "James", "John", "Robert", "Michael", "William", "David", "Richard",
@@ -77,7 +92,13 @@
       "Cody", "Colin", "Corey", "Craig", "Curtis", "Dean", "Derek",
       "Douglas", "Drew", "Dustin", "Evan", "Gavin", "Grant", "Gregory",
       "Hunter", "Jacob", "Jason", "Jeffrey", "Jeremy", "Jordan", "Justin",
-      "Keith", "Kenneth", "Kyle", "Lance", "Marcus", "Martin", "Mitchell"
+      "Keith", "Kenneth", "Kyle", "Lance", "Marcus", "Martin", "Mitchell",
+      "Steven", "Stephen", "Philip", "Timothy", "Scott", "Eric", "Gary", "Larry", "Dennis",
+      "Jerry", "Henry", "Terry", "Sean", "Bruce", "Ralph", "Roy", "Eugene", "Russell",
+      "Bobby", "Howard", "Betsy", "Carol", "Christine", "Claire", "Deborah", "Diane", "Donna",
+      "Helen", "Janet", "Janice", "Judith", "Kate", "Katherine", "Kathleen", "Kelly", "Lucy",
+      "Megan", "Melissa", "Michelle", "Olivia", "Pamela", "Rebecca", "Ruth", "Sharon", "Theresa",
+      "Victoria"
     ],
     "ar_be_fr_nl": [
       "Mohammed", "Mohamed", "Ahmad", "Ahmed", "Karim", "Youssef", "Yousef",
@@ -318,10 +339,10 @@
   },
 
   "honorifics": {
-    "es": ["Sr", "Sra", "Srta", "Dr", "Dra", "Don", "Doña", "Prof", "Lic", "Ing", "Excmo", "Ilmo"],
-    "fr": ["M", "Mme", "Mlle", "Dr", "Pr", "Me", "Mgr", "Rév"],
-    "nl": ["Dhr", "Mevr", "Dr", "Prof", "Ir", "Mr", "Ing"],
-    "en": ["Mr", "Mrs", "Ms", "Miss", "Dr", "Prof", "Rev", "Sir", "Lord", "Lady", "Dame"]
+    "es": [ "Señor", "Señora", "Señorita", "Doctor", "Doctora", "Profesor", "Profesora","Sr", "Sra", "Srta", "Dr", "Dra", "Don", "Doña", "Prof", "Lic", "Ing", "Excmo", "Ilmo"],
+    "fr": [ "Monsieur", "Madame", "Mademoiselle", "Docteur", "Maître","M", "Mme", "Mlle", "Dr", "Pr", "Me", "Mgr", "Rév"],
+    "nl": [ "Meneer", "Mevrouw", "Heer", "Dokter","Dhr", "Mevr", "Dr", "Prof", "Ir", "Mr", "Ing"],
+    "en": [ "Mister", "Doctor", "Professor","Mr", "Mrs", "Ms", "Miss", "Dr", "Prof", "Rev", "Sir", "Lord", "Lady", "Dame"]
   },
 
   "job_titles": {

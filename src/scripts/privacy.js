@@ -138,20 +138,18 @@ export function anonymize(text) {
 
 /**
  * Restore real values from a (possibly LLM-transformed) anonymized text.
- * Tolerates altered surrounding text — only the placeholders are swapped back.
+ * One pass, so a restored value that happens to contain "[X_1]" is never expanded
+ * again. Tolerates what chat UIs do to tokens: Markdown escapes (`\[EMAIL\_1\]`),
+ * padding (`[ EMAIL_1 ]`) and changed case.
  */
 export function restore(text, map) {
-    let out = text;
-    // Replace longest tokens first (defensive; brackets already prevent prefix
-    // collisions, but order keeps behaviour obvious).
-    const tokens = Object.keys(map).sort((a, b) => b.length - a.length);
-    for (const tok of tokens) {
-        out = out.split(tok).join(map[tok]);
-    }
-    return out;
+    return String(text ?? '').replace(/\\\[\s*([A-Za-z0-9_\\]+?)\s*\\\]|\[\s*([A-Za-z0-9_\\]+?)\s*\]/g, (found, escaped, plain) => {
+        const token = `[${(escaped || plain).replace(/\\/g, '').toUpperCase()}]`;
+        return Object.prototype.hasOwnProperty.call(map, token) ? map[token] : found;
+    });
 }
 
-const PLACEHOLDER_RE = /\[[A-Z_]+_\d+\]/g;
+const PLACEHOLDER_RE = /\[[A-Z0-9_]+_\d+\]/g;
 
 export function findPlaceholders(text) {
     return text ? (text.match(PLACEHOLDER_RE) || []) : [];

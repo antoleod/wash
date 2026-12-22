@@ -21,19 +21,19 @@ export const DEFAULT_PATTERNS = [
 
     {
         id: 'email', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: '[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}',
+        regexStr: '(?<![A-Za-z0-9._%+\\-])[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}',
         flags: 'gi', token: 'EMAIL',
         name: 'Email', label: 'Email detectado',
     },
     {
         id: 'email_obfuscated', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: "[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[arroba\\]|\\(at\\)|\\sat\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s|\\.)[ \\t]*[A-Za-z]{2,}|[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[arroba\\]|\\(at\\)|\\sat\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s|\\.)[ \\t]*[A-Za-z]{2,}",
+        regexStr: "(?<![A-Za-z0-9._%+\\-])(?:[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[arroba\\]|\\(at\\)|\\sat\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s|\\.)[ \\t]*[A-Za-z]{2,}|[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[arroba\\]|\\(at\\)|\\sat\\s)[ \\t]*[A-Za-z0-9._%+\\-]+[ \\t]*(?:\\[punto\\]|\\(dot\\)|\\sdot\\s|\\.)[ \\t]*[A-Za-z]{2,})",
         flags: 'gi', token: 'EMAIL',
         name: 'Email ofuscado', label: 'Email ofuscado con arroba/punto',
     },
     {
         id: 'phone_es', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: "(?<!\\d)(?:\\+34|0034)?[ \\t\\-]?[6789][ \\t\\-]?(?:\\d[ \\t\\-]?){8}(?!\\d)",
+        regexStr: "(?<![\\d.,])(?:(?:\\+34|0034)[ \\t\\-]?)?[6789](?:[ \\t.\\-]?\\d){8}(?!\\d)",
         flags: 'g', token: 'TELEFONO',
         name: 'Teléfono ES', label: 'Número de teléfono español',
     },
@@ -42,7 +42,7 @@ export const DEFAULT_PATTERNS = [
         // Permissive grouping: trailing groups can be 2 digits (e.g. Belgian
         // "+32 471 12 34 56"), which the old fixed `[0-9]{3,4}` tail missed.
         // `[ \t.\-]` (not `\s`) so it never chains across a newline.
-        regexStr: '\\(?\\+\\d{1,3}\\)?(?:[ \\t.\\-]?\\d{1,4}){2,6}',
+        regexStr: "\\(?\\+\\d{1,3}\\)?(?:[ \\t.\\-]?\\(\\d{1,4}\\))?(?:[ \\t.\\-/]?\\d{1,4}){2,6}|(?<![\\d.,\\-])00[1-9]\\d{0,2}(?:[ \\t.\\-]?\\(0\\))?(?:[ \\t.\\-/]?\\d){7,11}(?!\\d)|(?<![\\d.\\-])(?:\\(\\d{3}\\)[ \\t]?|\\d{3}[\\-.])\\d{3}[\\-.]\\d{4}(?!\\d)",
         flags: 'g', token: 'TELEFONO_INTL',
         name: 'Teléfono Internacional', label: 'Número de teléfono internacional',
     },
@@ -54,13 +54,13 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'phone_be_national', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: '\\b(?:phone|tel(?:ephone|[e\\u00e9]fono)?|t[\\u00e9e]l(?:[\\u00e9e]phone)?|gsm|mobile|mobiel)[ \\t]*(?:number|nummer|num[\\u00e9e]ro)?[ \\t]*(?:is|est|:)?[ \\t]*(?:0[1-9](?:[ \\t.\\-]?\\d){7,9})\\b',
+        regexStr: "(?<=\\b(?:phone|tel(?:ephone|[eé]fono)?|t[ée]l(?:[ée]phone)?|gsm|mobile|mobiel)[ \\t]*(?:number|nummer|num[ée]ro)?[ \\t]*(?:is|est|:)?[ \\t]*)0[1-9](?:[ \\t.\\-/]?\\d){7,9}\\b|(?<![\\d.,+\\-/])(?!\\d{1,2}[/.\\-]\\d{1,2}[/.\\-](?:19|20)\\d{2}(?!\\d))\\(?0[1-9]\\d{0,3}\\)?(?:[ \\t.\\-/]?\\d){6,9}(?!\\d)",
         flags: 'gi', token: 'TELEFONO',
         name: 'Telefono BE por contexto', label: 'Numero de telefono belga con etiqueta',
     },
     {
         id: 'ip', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: '\\b(?:(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\b',
+        regexStr: "(?<![\\d.])(?:(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)(?!\\.?\\d)",
         flags: 'g', token: 'DIRECCION_IPV4',
         name: 'Dirección IPv4', label: 'Dirección IP versión 4',
     },
@@ -96,7 +96,7 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'age_labeled_es', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: "(?:edad(?:\\s*actual)?|age)\\s*:?\\s*\\d{1,3}\\s*(?:a(?:\\u00f1|n)os?)?",
+        regexStr: "\\b(?:edad(?:\\s*actual)?|age)\\s*:?\\s*\\d{1,3}\\s*(?:a(?:\\u00f1|n)os?)?",
         flags: 'gi', token: 'EDAD',
         name: 'Edad por etiqueta', label: 'Edad precedida por etiqueta',
     },
@@ -108,7 +108,7 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'passport', type: 'pii', group: 'global', enabled: true, builtin: true,
-        regexStr: '(?:passport|pasaporte|passeport|paspoort|reisepass)[\\s:nr.]*[A-Z0-9]{6,9}',
+        regexStr: "\\b(?:passport|pasaporte|passeport|paspoort|reisepass)[ \\t]*(?:(?:number|num[ée]ro|n[uú]mero|nummer|nr|no|n[°º]?|is|est|es)\\b\\.?|[°:#.]|[ \\t])*(?=[A-Z]*\\d)[A-Z0-9]{6,9}\\b",
         flags: 'gi', token: 'PASAPORTE',
         name: 'Pasaporte', label: 'Número de pasaporte',
     },
@@ -217,7 +217,7 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'password_text', type: 'pii', group: 'tech', enabled: true, builtin: true,
-        regexStr: '(?:password|contraseña|passwd|clave[\\s]?secreta|wachtwoord|mot[\\s]de[\\s]passe|kennwort)[\\s:=]+\\S{4,}',
+        regexStr: "(?:password|contraseña|passwd|clave[\\s]?secreta|wachtwoord|mot[\\s]de[\\s]passe|kennwort)(?:\\s*[:=][\\s:=]*|\\s+(?:is|es|est)[\\s:=]+|\\s+(?=\\S*[\\d!@#$%&*]))\\S{4,}",
         flags: 'gi', token: 'CREDENCIAL',
         name: 'Contraseña en texto', label: 'Contraseña en texto plano detectada',
     },
@@ -226,13 +226,13 @@ export const DEFAULT_PATTERNS = [
 
     {
         id: 'creditCard', type: 'pci', group: 'financial', enabled: true, builtin: true,
-        regexStr: '(?:\\d{4}[\\s\\-]?){3}\\d{4}',
+        regexStr: "(?<!\\d)(?:(?:\\d{4}[\\s\\-]?){3}\\d{4}|3[47]\\d{2}[ \\-]?\\d{6}[ \\-]?\\d{5})(?!\\d)",
         flags: 'g', token: 'TARJETA_CREDITO', validator: 'luhn',
         name: 'Tarjeta de Crédito', label: 'Dato financiero (PCI) — número de tarjeta',
     },
     {
-        id: 'cvv', type: 'pci', group: 'financial', enabled: false, builtin: true,
-        regexStr: '\\b(?:cvv|cvc|cvv2|csc)[\\s:=]+\\d{3,4}\\b',
+        id: 'cvv', type: 'pci', group: 'financial', enabled: true, builtin: true,
+        regexStr: "\\b(?:cvv2?|cvc2?|csc)[\\s:=]+\\d{3,4}\\b",
         flags: 'gi', token: 'CVV',
         name: 'CVV / CVC', label: 'Código de seguridad de tarjeta',
     },
@@ -244,14 +244,14 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'iban', type: 'pci', group: 'financial', enabled: true, builtin: true,
-        regexStr: '\\b[A-Z]{2}\\d{2}[ \\t\\-]?(?:[A-Z0-9]{4}[ \\t\\-]?){2,7}[A-Z0-9]{1,4}\\b',
+        regexStr: "\\b(?:[A-Z]{2}\\d{2}[ \\t.\\-]?(?:[A-Z0-9]{4}[ \\t.\\-]?){2,7}[A-Z0-9]{1,4}|[a-z]{2}\\d{2}[ \\t.\\-]?(?:[a-z0-9]{4}[ \\t.\\-]?){2,7}[a-z0-9]{1,4})\\b",
         flags: 'g', token: 'IBAN', validator: 'iban',
         name: 'IBAN', label: 'IBAN / Cuenta bancaria internacional',
     },
     {
         id: 'bic', type: 'pci', group: 'financial', enabled: true, builtin: true,
-        regexStr: '\\b[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b',
-        flags: 'g', token: 'BIC_SWIFT',
+        regexStr: "(?<=\\b(?:BIC|SWIFT|bic|swift|Bic|Swift)[^A-Za-z0-9]{0,4}(?:(?:code|CODE|SWIFT|BIC)[^A-Za-z0-9]{0,4})?)[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b|\\b(?=[A-Z]+\\d)[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b",
+        flags: 'g', token: 'BIC_SWIFT', validator: 'bic',
         name: 'BIC / SWIFT', label: 'Código BIC/SWIFT bancario',
     },
     {
@@ -382,7 +382,7 @@ export const DEFAULT_PATTERNS = [
         // French/Belgian street, both orders: "125 Avenue Louise" and "Rue des
         // Tilleuls 45". Street keyword is case-sensitive + number-anchored on one
         // side, so prose ("Place your order") cannot trip it.
-        regexStr: '(?:\\d{1,4}[ \\t]+\\b(?:Rue|Avenue|Av\\.?|Boulevard|Bd|All[ée]e|Impasse|Place|Chemin|Quai)[ \\t]+[A-ZÀ-Ý][A-Za-zÀ-ÿ.-]+(?:[ \\t]+[A-Za-zÀ-ÿ.-]+){0,2}|\\b(?:Rue|Avenue|Av\\.?|Boulevard|Bd|All[ée]e|Impasse|Place|Chemin|Quai)[ \\t]+(?:des?[ \\t]+|du[ \\t]+|de[ \\t]+la[ \\t]+)?[A-ZÀ-Ý][A-Za-zÀ-ÿ.-]+(?:[ \\t]+[A-Za-zÀ-ÿ.-]+){0,2}[ \\t]+\\d{1,4})',
+        regexStr: "\\b\\d{1,4}(?:[ \\t]?(?:bis|ter|[A-Da-d]))?,?[ \\t]+(?:[Rr]ue|[Aa]venue|[Aa]v\\.?|[Bb]oulevard|[Bb]d\\.?|[Aa]ll[ée]e|[Ii]mpasse|[Pp]lace|[Cc]hemin|[Qq]uai|[Cc]hauss[ée]e|[Ss]quare)[ \\t]+(?:(?:de[ \\t]+la|de[ \\t]+l['’]|des?|du|d['’]|la|les?|l['’])[ \\t]*)?[A-ZÀ-Ý][A-Za-zÀ-ÿ'’.\\-]*(?:[ \\t]+(?:(?:de|du|des|la)[ \\t]+)?[A-ZÀ-Ý][A-Za-zÀ-ÿ'’.\\-]*){0,3}|\\b(?:[Rr]ue|[Aa]venue|[Aa]v\\.?|[Bb]oulevard|[Bb]d\\.?|[Aa]ll[ée]e|[Ii]mpasse|[Pp]lace|[Cc]hemin|[Qq]uai|[Cc]hauss[ée]e|[Ss]quare)[ \\t]+(?:(?:de[ \\t]+la|de[ \\t]+l['’]|des?|du|d['’]|la|les?|l['’])[ \\t]*)?[A-ZÀ-Ý][A-Za-zÀ-ÿ'’.\\-]*(?:[ \\t]+(?:(?:de|du|des|la)[ \\t]+)?[A-ZÀ-Ý][A-Za-zÀ-ÿ'’.\\-]*){0,3},?[ \\t]+\\d{1,4}(?:[ \\t]?(?:bis|ter|[A-Da-d]))?\\b",
         flags: 'g', token: 'DIRECCION',
         name: 'Dirección FR/BE', label: 'Dirección postal francesa o belga (calle + número)',
     },
@@ -394,8 +394,8 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'rrn_be', type: 'pii', group: 'fr', enabled: true, builtin: true,
-        regexStr: '\\b\\d{2}\\.\\d{2}\\.\\d{2}-\\d{3}\\.\\d{2}\\b',
-        flags: 'g', token: 'RRN_BE',
+        regexStr: "(?<!\\d)\\d{2}[. \\-]?\\d{2}[. \\-]?\\d{2}[. \\-]?\\d{3}[. \\-]?\\d{2}(?!\\d)",
+        flags: 'g', token: 'RRN_BE', validator: 'rrnBe',
         name: 'Registro Nacional (BE)', label: 'Número de Registro Nacional belga (Rijksregisternummer)',
     },
 
@@ -473,14 +473,14 @@ export const DEFAULT_PATTERNS = [
     },
     {
         id: 'address_es_context', type: 'pii', group: 'personal', enabled: true, builtin: true,
-        regexStr: "\\b(?:Av\\.?|Avenida|Calle|C/|Plaza|Paseo|Pza\\.)\\s+[A-Z\\u00c1\\u00c9\\u00cd\\u00d3\\u00da\\u00dc\\u00d1][A-Za-z\\u00c1\\u00c9\\u00cd\\u00d3\\u00da\\u00dc\\u00d1\\u00e1\\u00e9\\u00ed\\u00f3\\u00fa\\u00fc\\u00f1 .-]+\\s+\\d{1,5}\\b",
-        flags: 'g', token: 'DIRECCION',
+        regexStr: "(?<![\\p{L}])(?:[Aa]v(?:da)?\\.?|[Aa]venida|[Cc]alle|[Cc]/|[Pp]laza|[Pp]aseo|[Pp]za\\.|[Cc]amino|[Cc]arretera|[Rr]onda)[ \\t]*(?:(?:de[ \\t]+las?|de[ \\t]+los|del?|las?|los|el)[ \\t]+)?\\p{Lu}[\\p{L}.\\-]*(?:[ \\t]+(?:(?:de|del|la|las|los|y)[ \\t]+)*\\p{Lu}[\\p{L}.\\-]*){0,4}(?:,?[ \\t]+(?:n[ºo°.]*[ \\t]*)?\\d{1,4}\\b(?:[ \\t]?[º°]?[ \\t]?[A-D]\\b)?)",
+        flags: 'gu', token: 'DIRECCION',
         name: 'Direccion ES', label: 'Direccion postal espanola',
     },
     {
         id: 'nationality_es', type: 'pii', group: 'personal', enabled: true, builtin: true,
-        regexStr: "(?<![\\p{L}])(?:Espa(?:\\u00f1|n)ola|ESP|ES)(?![\\p{L}])",
-        flags: 'giu', token: 'NACIONALIDAD',
+        regexStr: "(?<![\\p{L}])[Ee]spa[ñn]ola(?![\\p{L}])|^[ \\t]*(?:ESP|ES)[ \\t]*$|(?<=(?:[Nn]acionalidad|NACIONALIDAD|[Pp]a[ií]s)[ \\t]*:?[ \\t]*)(?:ESP|ES)(?![\\p{L}])",
+        flags: 'gmu', token: 'NACIONALIDAD',
         name: 'Nacionalidad ES', label: 'Nacionalidad espanola o codigo pais',
     },
     {

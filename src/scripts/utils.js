@@ -55,31 +55,6 @@ export function confusableFold(text) {
 }
 
 /**
- * Runs `regex` over both the original text and its confusable twin, returning
- * raw match ranges as {start, end, text}. `text` is the ORIGINAL slice in every
- * result (even for twin-only hits) so downstream display/tokenization keeps the
- * user's real characters. Offsets are shared because the twin is length-equal.
- * Duplicate (same-position) hits are harmless — the caller's positional dedup
- * collapses them.
- */
-export function execOnTextAndTwin(regex, text, twin) {
-    const out = [];
-    scan(text);
-    if (twin !== text) scan(twin);
-    return out;
-
-    function scan(str) {
-        regex.lastIndex = 0;
-        let m;
-        while ((m = regex.exec(str)) !== null) {
-            if (m.index === regex.lastIndex) { regex.lastIndex++; continue; }
-            const start = m.index, end = m.index + m[0].length;
-            out.push({ start, end, text: text.slice(start, end) });
-        }
-    }
-}
-
-/**
  * Debounce: returns a function that delays invoking `fn` until after
  * `wait` ms have elapsed since the last call.
  */

@@ -15,22 +15,19 @@
  * in Node. The persistent learning loop (see docs/detector-hibrido.md) is a
  * separate, deferred phase.
  *
- * UNION ROUTING: analyzeStructuredBlocks(text, patterns) interleaves three
- * detectors over one shared token allocator — CSV blocks (header-driven), JSON
- * blocks (key-driven) and the regex engine on the free-text runs in between —
- * so the structured route is a true SUPERSET of the regex route, never an
- * either/or choice. Passing no `patterns` keeps the legacy CSV-only behavior
- * (and byte-identical output) that the existing tests assert.
+ * collectDocumentSpans(text, patterns) interleaves three detectors — tables
+ * (header-driven), JSON (key-driven) and free text (patterns + dictionary) — so
+ * the structured route is a true SUPERSET of the free-text one. All of them return
+ * spans over the original text; matcher.js turns spans into tokens.
  */
 
-import { buildRegex } from '../data/patterns.js';
-import { confusableFold, execOnTextAndTwin } from './utils.js';
-import { passesValidation } from './validators.js';
-import { scanEntities } from './entityScanner.js';
+import { collectSpans, renderSpans } from './matcher.js';
 
 // ── Column header → entity type ──────────────────────────────
 // Keyed by normalized header (lowercase, no accents, no separators).
 // type defaults to 'pii'; 'pci' marked explicitly.
+const alias = (def, names) => Object.fromEntries(names.split(' ').map(n => [n, def]));
+
 const COLUMN_TYPES = {
     nombre:          { token: 'NOMBRE',           label: 'Nombre' },
     name:            { token: 'NOMBRE',           label: 'Nombre' },
@@ -94,76 +91,68 @@ const COLUMN_TYPES = {
     iban:            { token: 'IBAN',             label: 'IBAN',    type: 'pci' },
     cuenta:          { token: 'CUENTA',           label: 'Cuenta',  type: 'pci' },
     cvv:             { token: 'CVV',              label: 'CVV',     type: 'pci' },
+    // ── French / Dutch / English headers ──
+    ...alias({ token: 'NOMBRE', label: 'Nombre' }, 'prenom voornaam naam givenname'),
+    ...alias({ token: 'APELLIDO', label: 'Apellido' }, 'nom nomdefamille achternaam familienaam familyname'),
+    ...alias({ token: 'NOMBRE_COMPLETO', label: 'Nombre completo' }, 'nomcomplet volledigenaam nombreyapellidos customername'),
+    ...alias({ token: 'FECHA_NACIMIENTO', label: 'Fecha de nacimiento' }, 'datedenaissance naissance geboortedatum dateofbirth birthdate'),
+    ...alias({ token: 'DIRECCION', label: 'Dirección' }, 'adresse adres rue straat street'),
+    ...alias({ token: 'CODIGO_POSTAL', label: 'Código postal' }, 'codepostal postcode zip zipcode postalcode'),
+    ...alias({ token: 'CIUDAD', label: 'Ciudad' }, 'ville commune stad gemeente woonplaats town'),
+    ...alias({ token: 'PAIS', label: 'País' }, 'pays land'),
+    ...alias({ token: 'NACIONALIDAD', label: 'Nacionalidad' }, 'nationalite nationaliteit'),
+    ...alias({ token: 'TELEFONO', label: 'Teléfono' }, 'telephone telefoon gsm mobile mobiel portable phonenumber telefoonnummer'),
+    ...alias({ token: 'EMAIL', label: 'Email' }, 'courriel emailaddress correoelectronico emailadres'),
+    ...alias({ token: 'RRN_BE', label: 'Registro Nacional (BE)' }, 'registrenational rijksregisternummer numeronational rrn'),
+    ...alias({ token: 'CUENTA', label: 'Cuenta', type: 'pci' }, 'compte rekening rekeningnummer accountnumber'),
+    ...alias({ token: 'TARJETA_CREDITO', label: 'Tarjeta', type: 'pci' }, 'cardnumber creditcard kaartnummer'),
 };
-
-/** Normalize a header for lookup: lowercase, strip accents and separators. */
-function normKey(s) {
-    return (s || '')
-        .toLowerCase()
-        .normalize('NFD').replace(/[̀-ͯ]/g, '')
-        .replace(/[^a-z0-9]/g, '');
-}
-
-/** Normalize a cell value for token-consistency keying. */
-function normValue(s) {
-    return unquote(s).trim().toLowerCase().replace(/\s+/g, ' ');
-}
 
 function unquote(s) {
     const t = (s || '').trim();
-    if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') {
-        return t.slice(1, -1);
-    }
-    return t;
+    return t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"' ? t.slice(1, -1) : t;
+}
+
+/** Column header / JSON key → lookup key: lowercase, no accents, no separators. */
+function normKey(name) {
+    return String(name || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]/g, '');
 }
 
 /**
- * Split a CSV line on commas, ignoring commas inside double-quoted fields, so
- * `Juan,"Av. Libertad 245, Madrid",x` stays 3 cells. Each cell keeps its raw
- * text (quotes included) so `cells.join(',')` losslessly rebuilds the line and
- * the restore round-trip holds; `unquote()` strips the quotes for detection.
+ * Split a delimited line, ignoring delimiters inside double-quoted fields.
+ * Cells keep their raw text, so offsets into the line stay exact.
  * Simple quote toggle — RFC-escaped `""` is uncommon and not specially handled.
  */
-function splitLine(line) {
-    if (line.indexOf('"') === -1) return line.split(',');   // fast path, no quotes
+function splitLine(line, delimiter = ',') {
+    if (line.indexOf('"') === -1) return line.split(delimiter);
     const cells = [];
     let cur = '', inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
+    for (const ch of line) {
         if (ch === '"') { inQuotes = !inQuotes; cur += ch; }
-        else if (ch === ',' && !inQuotes) { cells.push(cur); cur = ''; }
+        else if (ch === delimiter && !inQuotes) { cells.push(cur); cur = ''; }
         else { cur += ch; }
     }
     cells.push(cur);
     return cells;
 }
 
-/**
- * Shared token allocator. One per analysis run so the SAME value under the same
- * token base always collapses to one token across CSV / JSON / regex segments,
- * and two distinct values never collide on the same token in restoreMap.
- */
-function createTokenizer() {
-    const tokenMap   = new Map();   // 'BASE|normval' → '[BASE_n]'
-    const counters   = new Map();   // base → highest n
-    const restoreMap = {};          // token → first-seen original (string)
-    function tokenFor(base, value) {
-        const sval = String(value);
-        const key  = base + '|' + normValue(sval);
-        if (!tokenMap.has(key)) {
-            const n = (counters.get(base) || 0) + 1;
-            counters.set(base, n);
-            const token = `[${base}_${n}]`;
-            tokenMap.set(key, token);
-            restoreMap[token] = sval;
-        }
-        return tokenMap.get(key);
-    }
-    return { tokenFor, restoreMap };
+function resolveColumn(header) {
+    const key = normKey(header);
+    return Object.prototype.hasOwnProperty.call(COLUMN_TYPES, key) ? COLUMN_TYPES[key] : null;
 }
 
-function resolveColumn(header) {
-    return COLUMN_TYPES[normKey(header)] || null;
+/** Header row → {delimiter, headers, columns}, or null if it isn't a known header. */
+function readHeader(line) {
+    for (const delimiter of [',', ';', '\t']) {
+        const headers = splitLine(line, delimiter);
+        if (headers.length < 2) continue;
+        const columns = headers.map(h => resolveColumn(unquote(h)));
+        if (columns.filter(Boolean).length >= 2) return { delimiter, headers, columns };
+    }
+    return null;
 }
 
 /**
@@ -173,426 +162,208 @@ function resolveColumn(header) {
  *   - ≥ 2 columns, consistent count across every row
  *   - header has ≥ 2 cells that map to known column types
  *
- * @returns {{ headers, columns, rows }|null}
+ * @returns {{ delimiter, headers, columns, rows }|null}
  */
 export function detectStructured(text) {
     if (!text || !text.trim()) return null;
-
     const lines = text.replace(/\r\n/g, '\n').split('\n');
-    // Drop a single trailing empty line (common with text editors).
     while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
     if (lines.length < 2) return null;
 
-    const headers = splitLine(lines[0]);
-    if (headers.length < 2) return null;
-
-    const columns = headers.map(resolveColumn);
-    const mappedCount = columns.filter(Boolean).length;
-    if (mappedCount < 2) return null;
-
-    const rows = [];
-    for (let i = 1; i < lines.length; i++) {
-        const cells = splitLine(lines[i]);
-        if (cells.length !== headers.length) return null; // inconsistent → not a table
-        rows.push(cells);
-    }
-    if (rows.length === 0) return null;
-
-    return { headers, columns, rows };
+    const header = readHeader(lines[0]);
+    if (!header) return null;
+    const rows = lines.slice(1).map(l => splitLine(l, header.delimiter));
+    if (rows.some(cells => cells.length !== header.headers.length)) return null;
+    return { ...header, rows };
 }
 
-const PCI_PREFIXES = ['TARJETA', 'IBAN', 'CUENTA', 'CVV'];
-function typeOf(col) {
-    return col.type || (PCI_PREFIXES.some(p => col.token.startsWith(p)) ? 'pci' : 'pii');
-}
+const shift = (spans, by) => spans.map(s => ({ ...s, start: s.start + by, end: s.end + by }));
 
-function computeRiskLevel(total) {
-    if (total === 0) return 'none';
-    if (total <= 1)  return 'low';
-    if (total <= 4)  return 'medium';
-    return 'high';
-}
-
-function escapeHtml(text) {
-    return String(text)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-/**
- * Full structured analysis. Returns null if the text is not tabular.
- *
- * @returns {{
- *   sanitized: string,   // plain text, mapped cells → [TOKEN_n]
- *   auditHtml: string,   // original text, mapped cells wrapped in hl-pii/hl-pci
- *   sanitizedHtml: string, // sanitized text, tokens wrapped in hl-token
- *   entities: Array,
- *   stats: { total, pii, pci, riskLevel, byPattern },
- *   replacements: number,
- * }|null}
- */
-export function analyzeStructured(text, tokenizer, patterns = null) {
-    const parsed = detectStructured(text);
-    if (!parsed) return null;
-
-    const { headers, columns, rows } = parsed;
-
-    // Consistent tokens: key = TOKEN + '|' + normalized value (NOT value alone,
-    // so the same string under different column types never collapses).
-    // A shared tokenizer (when passed) keeps numbering consistent across blocks.
-    const tk         = tokenizer || createTokenizer();
-    const restoreMap = tk.restoreMap;
-    const entities   = [];
-    const stats      = { total: 0, pii: 0, pci: 0, riskLevel: 'none', byPattern: {} };
-
-    const tokenFor = (col, value) => tk.tokenFor(col.token, value);
-
-    const sanitizedLines     = [headers.join(',')];      // header row passes through verbatim
-    const auditLines         = [escapeHtml(headers.join(','))];
-    const sanitizedHtmlLines = [escapeHtml(headers.join(','))];
-
-    for (const cells of rows) {
-        const outPlain = [];
-        const outAudit = [];
-        const outSani  = [];
-
-        cells.forEach((raw, c) => {
-            const col = columns[c];
-            const value = unquote(raw).trim();
-
-            if (value === '') {
-                // Empty cell → preserve verbatim.
-                outPlain.push(raw);
-                outAudit.push(escapeHtml(raw));
-                outSani.push(escapeHtml(raw));
-                return;
-            }
-
-            if (!col) {
-                // Unmapped column: regex-scan the cell (true superset) when
-                // patterns are supplied, so e.g. an email under an unrecognized
-                // header is still caught. Otherwise preserve verbatim.
-                if (patterns) {
-                    const r = analyzeFreeTextRun(raw, patterns, tk);
-                    if (r.stats.total > 0) {
-                        outPlain.push(r.sanitized);
-                        outAudit.push(r.auditHtml);
-                        outSani.push(r.sanitizedHtml);
-                        entities.push(...r.entities);
-                        mergeStats(stats, r.stats);
-                        return;
-                    }
-                }
-                outPlain.push(raw);
-                outAudit.push(escapeHtml(raw));
-                outSani.push(escapeHtml(raw));
-                return;
-            }
-
-            const token = tokenFor(col, raw);
-            const type  = typeOf(col);
-            const cls   = type === 'pci' ? 'hl-pci' : 'hl-pii';
-
-            outPlain.push(token);
-            outAudit.push(
-                `<span class="${cls}" title="${escapeHtml(col.label)}" ` +
-                `aria-label="${escapeHtml(col.label)}: ${escapeHtml(value)}">${escapeHtml(value)}</span>`
-            );
-            outSani.push(`<span class="hl-token" aria-label="Token: ${escapeHtml(token)}">${escapeHtml(token)}</span>`);
-
-            entities.push({ type: col.token, token, column: headers[c], value, dataType: type });
-            stats.total++;
-            if (type === 'pci') stats.pci++; else stats.pii++;
-            stats.byPattern[col.label] = (stats.byPattern[col.label] || 0) + 1;
-        });
-
-        sanitizedLines.push(outPlain.join(','));
-        auditLines.push(outAudit.join(','));
-        sanitizedHtmlLines.push(outSani.join(','));
-    }
-
-    stats.riskLevel = computeRiskLevel(stats.total);
-
+/** Whole-value span whose column / key tells us what it is. */
+function structuredSpan(def, raw, offset, column) {
+    const start = offset + raw.length - raw.trimStart().length;
+    const text  = raw.trim();
     return {
-        sanitized:     sanitizedLines.join('\n'),
-        auditHtml:     auditLines.join('\n'),
-        sanitizedHtml: sanitizedHtmlLines.join('\n'),
-        entities,
-        restoreMap,
-        stats,
-        replacements:  stats.total,
+        start, end: start + text.length, text,
+        token: def.token, type: def.type || 'pii', label: def.label, name: def.label, column, structured: true,
     };
 }
 
-export function analyzeStructuredBlocks(text, patterns = null) {
-    if (!text || !text.trim()) return null;
-
-    const lines = text.replace(/\r\n/g, '\n').split('\n');
-    const tk = createTokenizer();
-    const outSanitized = [];
-    const outAudit = [];
-    const outSanitizedHtml = [];
-    const entities = [];
-    const stats = { total: 0, pii: 0, pci: 0, riskLevel: 'none', byPattern: {} };
-    let foundBlock = false;
-    let freeBuf = [];
-
-    // Flush buffered free-text lines: regex-tokenize them (when patterns given)
-    // so values between blocks aren't left exposed; otherwise pass verbatim.
-    const flushFree = () => {
-        if (!freeBuf.length) return;
-        const runText = freeBuf.join('\n');
-        freeBuf = [];
-        if (patterns) {
-            const r = analyzeFreeTextRun(runText, patterns, tk);
-            outSanitized.push(r.sanitized);
-            outAudit.push(r.auditHtml);
-            outSanitizedHtml.push(r.sanitizedHtml);
-            entities.push(...r.entities);
-            mergeStats(stats, r.stats);
-        } else {
-            outSanitized.push(runText);
-            outAudit.push(escapeHtml(runText));
-            outSanitizedHtml.push(escapeHtml(runText));
+/** Spans of one table row; unmapped cells are scanned as free text. */
+function rowSpans(line, offset, { delimiter, headers, columns }, patterns) {
+    const out = [];
+    let at = offset;
+    splitLine(line, delimiter).forEach((raw, c) => {
+        if (unquote(raw).trim()) {
+            if (columns[c]) out.push(structuredSpan(columns[c], raw, at, headers[c].trim()));
+            else if (patterns) out.push(...shift(collectSpans(raw, patterns), at));
         }
-    };
+        at += raw.length + 1;
+    });
+    return out;
+}
 
-    const pushBlock = (analyzed) => {
-        flushFree();
-        foundBlock = true;
-        outSanitized.push(analyzed.sanitized);
-        outAudit.push(analyzed.auditHtml);
-        outSanitizedHtml.push(analyzed.sanitizedHtml);
-        entities.push(...analyzed.entities);
-        mergeStats(stats, analyzed.stats);
-    };
-
-    let i = 0;
-    while (i < lines.length) {
-        // 1. CSV block (header-driven). Honored in both legacy and union modes.
-        const csvEnd = findStructuredBlockEnd(lines, i);
-        if (csvEnd !== -1) {
-            const analyzed = analyzeStructured(lines.slice(i, csvEnd).join('\n'), tk, patterns);
-            if (analyzed) { pushBlock(analyzed); i = csvEnd; continue; }
-        }
-        // 2. JSON block (key-driven). Union mode only.
-        if (patterns) {
-            const jsonEnd = findJsonBlockEnd(lines, i);
-            if (jsonEnd !== -1) {
-                const analyzed = analyzeJson(lines.slice(i, jsonEnd).join('\n'), tk, patterns);
-                if (analyzed) { pushBlock(analyzed); i = jsonEnd; continue; }
-            }
-        }
-        // 3. Free text.
-        freeBuf.push(lines[i]);
-        i++;
+/** Lines with their offset in the original text ('\r' stays outside the line). */
+function linesOf(text) {
+    const out = [];
+    let offset = 0;
+    for (const raw of text.split('\n')) {
+        out.push({ text: raw.endsWith('\r') ? raw.slice(0, -1) : raw, offset });
+        offset += raw.length + 1;
     }
-    flushFree();
+    return out;
+}
 
-    // Legacy contract: with no patterns, return null unless a CSV block was hit.
-    if (!patterns && !foundBlock) return null;
-    if (stats.total === 0) return null;
-    stats.riskLevel = computeRiskLevel(stats.total);
-
-    return {
-        sanitized: outSanitized.join('\n'),
-        auditHtml: outAudit.join('\n'),
-        sanitizedHtml: outSanitizedHtml.join('\n'),
-        entities,
-        restoreMap: tk.restoreMap,
-        stats,
-        replacements: stats.total,
-    };
+/** If a table starts at line `i`, returns {end, spans}. */
+function tableAt(lines, i, patterns) {
+    const header = readHeader(lines[i].text);
+    if (!header) return null;
+    let end = i + 1;
+    const spans = [];
+    while (end < lines.length && lines[end].text.trim() &&
+           splitLine(lines[end].text, header.delimiter).length === header.headers.length) {
+        spans.push(...rowSpans(lines[end].text, lines[end].offset, header, patterns));
+        end++;
+    }
+    return end > i + 1 ? { end, spans } : null;
 }
 
 /**
- * Regex-tokenize a free-text run using the active patterns and the shared
- * tokenizer. Mirrors audit/sanitize collectMatches (incl. the confusable twin
- * so homoglyphs in prose are caught) and emits the same hl-pii/hl-token markup.
- */
-function analyzeFreeTextRun(text, patterns, tk) {
-    const twin = confusableFold(text);
-    const raw = [];
-    for (const p of patterns) {
-        if (!p.enabled) continue;
-        const re = buildRegex(p);
-        for (const h of execOnTextAndTwin(re, text, twin)) {
-            if (!passesValidation(p, h.text)) continue;
-            raw.push({ start: h.start, end: h.end, text: h.text, token: p.token, type: p.type, label: p.label, name: p.name, id: p.id, validator: p.validator });
-        }
-    }
-    // Dictionary-based entity scan (names, cities, countries, DOB, employee IDs)
-    for (const m of scanEntities(text)) raw.push(m);
-    raw.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
-
-    const matches = [];
-    let cursor = 0;
-    for (const m of raw) { if (m.start >= cursor) { matches.push(m); cursor = m.end; } }
-
-    const entities = [];
-    const stats = { total: 0, pii: 0, pci: 0, riskLevel: 'none', byPattern: {} };
-    let sanitized = '', auditHtml = '', sanitizedHtml = '';
-    cursor = 0;
-    for (const m of matches) {
-        const pre = text.slice(cursor, m.start);
-        sanitized += pre; auditHtml += escapeHtml(pre); sanitizedHtml += escapeHtml(pre);
-
-        const token = tk.tokenFor(m.token, m.text);
-        const cls = m.type === 'pci' ? 'hl-pci' : 'hl-pii';
-        const label = escapeHtml(m.label || '');
-        sanitized     += token;
-        auditHtml     += `<span class="${cls}" title="${label}" aria-label="${label}: ${escapeHtml(m.text)}">${escapeHtml(m.text)}</span>`;
-        sanitizedHtml += `<span class="hl-token" aria-label="Token: ${escapeHtml(token)}">${escapeHtml(token)}</span>`;
-
-        entities.push({ type: m.token, token, value: m.text, dataType: m.type, patternName: m.name, patternId: m.id, validator: m.validator });
-        stats.total++;
-        if (m.type === 'pci') stats.pci++; else stats.pii++;
-        stats.byPattern[m.name] = (stats.byPattern[m.name] || 0) + 1;
-        cursor = m.end;
-    }
-    const tail = text.slice(cursor);
-    sanitized += tail; auditHtml += escapeHtml(tail); sanitizedHtml += escapeHtml(tail);
-
-    return { sanitized, auditHtml, sanitizedHtml, entities, stats };
-}
-
-/**
- * Returns the line index just past a balanced JSON object/array starting at
- * `start`, or -1 if `start` isn't a JSON opener / never balances. Naive brace
- * counter (ignores braces inside strings) — if the slice doesn't parse,
- * analyzeJson returns null and the caller falls back to free text.
+ * Line index just past a balanced JSON value starting at `start`, or -1. Naive
+ * brace counter: if the slice doesn't parse, the caller treats it as free text.
  */
 function findJsonBlockEnd(lines, start) {
-    const first = lines[start].trim();
-    if (first[0] !== '{' && first[0] !== '[') return -1;
-    let depth = 0, opened = false;
+    if (!/^\s*[{[]/.test(lines[start].text)) return -1;
+    let depth = 0;
     for (let i = start; i < lines.length; i++) {
-        for (const ch of lines[i]) {
-            if (ch === '{' || ch === '[') { depth++; opened = true; }
-            else if (ch === '}' || ch === ']') { depth--; }
+        for (const ch of lines[i].text) {
+            if (ch === '{' || ch === '[') depth++;
+            else if (ch === '}' || ch === ']') depth--;
         }
-        if (opened && depth <= 0) return i + 1;
+        if (depth <= 0) return i + 1;
     }
     return -1;
 }
 
-function findStructuredBlockEnd(lines, start) {
-    const headers = splitLine(lines[start]);
-    if (headers.length < 2) return -1;
-
-    const columns = headers.map(resolveColumn);
-    if (columns.filter(Boolean).length < 2) return -1;
-    if (start + 1 >= lines.length) return -1;
-
-    let end = start + 1;
-    while (end < lines.length) {
-        const line = lines[end];
-        if (!line.trim()) break;
-        if (splitLine(line).length !== headers.length) break;
-        end++;
-    }
-
-    return end > start + 1 ? end : -1;
-}
-
-function mergeStats(target, source) {
-    target.total += source.total;
-    target.pii += source.pii;
-    target.pci += source.pci;
-    for (const [name, count] of Object.entries(source.byPattern || {})) {
-        target.byPattern[name] = (target.byPattern[name] || 0) + count;
-    }
-}
-
-const TOKEN_RE = /\[[A-Z_]+_\d+\]/g;
+const JSON_LEXEME = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\]:,]/g;
 
 /**
- * Structured analysis for JSON. Anonymizes values by their KEY name (same
- * COLUMN_TYPES map as CSV), walking nested objects/arrays. Returns null if the
- * text isn't JSON or has no recognizable keys.
- *
- * Output JSON is re-serialized (pretty, 2-space). Tokenized values become
- * strings; numbers therefore restore as their string form. Same return shape
- * as analyzeStructured so the app routes both identically.
+ * Spans inside a JSON document, located in place so the user's formatting,
+ * escapes and number types all survive. Returns null if it isn't JSON.
  */
-export function analyzeJson(text, tokenizer, patterns = null) {
-    if (!text || !text.trim()) return null;
-    const trimmed = text.trim();
-    if (trimmed[0] !== '{' && trimmed[0] !== '[') return null;
+function jsonSpans(text, patterns) {
+    if (!/^\s*[{[]/.test(text)) return null;
+    try { JSON.parse(text); } catch { return null; }
 
-    let data;
-    try { data = JSON.parse(trimmed); } catch { return null; }
+    const spans = [];
+    const stack = [];   // {object, def, key, expectKey}
+    for (const m of text.matchAll(JSON_LEXEME)) {
+        const lex = m[0], top = stack[stack.length - 1];
+        if (lex === '{') { stack.push({ object: true, def: null, expectKey: true }); continue; }
+        if (lex === '[') { stack.push({ object: false, def: top?.def || null, key: top?.key }); continue; }
+        if (lex === '}' || lex === ']') { stack.pop(); continue; }
+        if (lex === ':') { top.expectKey = false; continue; }
+        if (lex === ',') { if (top.object) top.expectKey = true; continue; }
 
-    const tk         = tokenizer || createTokenizer();
-    const restoreMap = tk.restoreMap;
-    const reverse    = {};          // token → { value, type }  (local: audit HTML)
-    const entities   = [];
-    const stats      = { total: 0, pii: 0, pci: 0, riskLevel: 'none', byPattern: {} };
+        const isString = lex[0] === '"';
+        const raw    = isString ? lex.slice(1, -1) : lex;
+        const offset = m.index + (isString ? 1 : 0);
 
-    function tokenFor(col, value) {
-        const token = tk.tokenFor(col.token, value);
-        reverse[token] = { value: String(value), type: typeOf(col) };
-        return token;
+        if (top.object && top.expectKey) {
+            top.key = raw;
+            top.def = resolveColumn(raw);
+            // A key can itself be the datum: {"ana@example.com": …}
+            if (patterns && /@|\d{6}/.test(raw)) spans.push(...shift(collectEscaped(raw, patterns), offset));
+            continue;
+        }
+        if (!raw.trim() || lex === 'null') continue;
+        if (top.def) { spans.push(structuredSpan(top.def, raw, offset, top.key)); continue; }
+        // Unknown key: scan strings always, numbers only when long enough to be an
+        // account or phone — quantities, ages and years are left alone.
+        if (patterns && (isString || /^\d{7,}/.test(raw))) spans.push(...shift(collectEscaped(raw, patterns), offset));
     }
+    return spans;
+}
 
-    // Recursive clone, tokenizing primitive values whose KEY maps to a type.
-    function walk(node, keyCol) {
-        if (Array.isArray(node)) return node.map(el => walk(el, keyCol));
-        if (node && typeof node === 'object') {
-            const out = {};
-            for (const [k, v] of Object.entries(node)) out[k] = walk(v, resolveColumn(k));
-            return out;
-        }
-        if (keyCol && node !== null && node !== '') {
-            const token = tokenFor(keyCol, node);
-            const type  = typeOf(keyCol);
-            entities.push({ type: keyCol.token, token, value: String(node), dataType: type });
-            stats.total++;
-            if (type === 'pci') stats.pci++; else stats.pii++;
-            stats.byPattern[keyCol.label] = (stats.byPattern[keyCol.label] || 0) + 1;
-            return token;
-        }
-        // Unmapped key: regex-scan the value (true superset) when patterns are
-        // supplied, so PII under an unrecognized key isn't passed through.
-        // Strings always; numbers only when long enough to plausibly be an
-        // account/phone (≥7 digits) — short quantities, ages and years are left
-        // untouched to avoid false positives. A matched number becomes a string.
-        if (!keyCol && patterns && node !== null && node !== '') {
-            const isStr    = typeof node === 'string';
-            const isBigNum = typeof node === 'number' && Number.isFinite(node) &&
-                             String(Math.trunc(Math.abs(node))).length >= 7;
-            if (isStr || isBigNum) {
-                const r = analyzeFreeTextRun(String(node), patterns, tk);
-                if (r.stats.total > 0) {
-                    for (const e of r.entities) reverse[e.token] = { value: e.value, type: e.dataType };
-                    entities.push(...r.entities);
-                    mergeStats(stats, r.stats);
-                    return r.sanitized;   // string with inline [TOKEN]s
-                }
-            }
-        }
-        return node;
+/** collectSpans over the DECODED form of a raw JSON string, mapped back to raw offsets. */
+function collectEscaped(raw, patterns) {
+    if (!raw.includes('\\')) return collectSpans(raw, patterns);
+    let decoded = '';
+    const at = [];      // decoded index → raw index
+    for (const m of raw.matchAll(/\\u[0-9a-fA-F]{4}|\\.|[^\\]/g)) {
+        at.push(m.index);
+        decoded += m[0].length > 1 ? JSON.parse(`"${m[0]}"`) : m[0];
     }
-
-    const tokenTree = walk(data, null);
-    if (stats.total === 0) return null;   // valid JSON but nothing recognizable → let regex handle it
-
-    stats.riskLevel = computeRiskLevel(stats.total);
-
-    const sanitized = JSON.stringify(tokenTree, null, 2);
-    const escaped   = escapeHtml(sanitized);
-
-    const sanitizedHtml = escaped.replace(TOKEN_RE, tok =>
-        `<span class="hl-token" aria-label="Token: ${tok}">${tok}</span>`);
-
-    // Audit view: swap each token back to its highlighted ORIGINAL value.
-    const auditHtml = escaped.replace(TOKEN_RE, tok => {
-        const info = reverse[tok];
-        if (!info) return tok;
-        const cls = info.type === 'pci' ? 'hl-pci' : 'hl-pii';
-        const val = escapeHtml(info.value);
-        return `<span class="${cls}" title="${val}" aria-label="${val}">${val}</span>`;
+    at.push(raw.length);
+    return collectSpans(decoded, patterns).map(s => {
+        const start = at[s.start], end = at[s.end];
+        return { ...s, start, end, text: raw.slice(start, end) };
     });
+}
 
-    return { sanitized, auditHtml, sanitizedHtml, entities, restoreMap, stats, replacements: stats.total };
+const HEADERLESS_COLUMNS = ['nombre', 'apellido', 'dni', 'fechanacimiento', 'edad', 'sexo', 'direccion',
+    'codigopostal', 'ciudad', 'pais', 'telefono', 'email', 'estadocivil', 'profesion', 'nacionalidad']
+    .map(key => COLUMN_TYPES[key]);
+
+/** The course's fixed 15-column export pasted without its header row. */
+function headerlessSpans(text) {
+    const lines = linesOf(text).filter(l => l.text.trim());
+    if (!lines.length || readHeader(lines[0].text)) return null;
+    if (!lines.every(l => splitLine(l.text).length === HEADERLESS_COLUMNS.length)) return null;
+    const layout = { delimiter: ',', headers: HEADERLESS_COLUMNS.map(c => c.label), columns: HEADERLESS_COLUMNS };
+    return lines.flatMap(l => rowSpans(l.text, l.offset, layout, null));
+}
+
+/**
+ * Every sensitive span of a whole document: tables by column, JSON by key and
+ * free text by pattern + dictionary, in one pass over the original text.
+ * Without `patterns` only tables are considered.
+ */
+export function collectDocumentSpans(text, patterns = null) {
+    if (!text || !text.trim()) return [];
+    if (patterns) {
+        const whole = jsonSpans(text, patterns) || headerlessSpans(text);
+        if (whole) return whole;
+    }
+
+    const lines = linesOf(text);
+    const spans = [];
+    let freeFrom = -1;
+    const flushFree = (to) => {
+        if (freeFrom !== -1 && patterns) spans.push(...shift(collectSpans(text.slice(freeFrom, to), patterns), freeFrom));
+        freeFrom = -1;
+    };
+
+    for (let i = 0; i < lines.length;) {
+        const { offset } = lines[i];
+        const table = tableAt(lines, i, patterns);
+        if (table) { flushFree(offset); spans.push(...table.spans); i = table.end; continue; }
+        if (patterns) {
+            const end = findJsonBlockEnd(lines, i);
+            const to  = end < lines.length ? lines[Math.max(end, 0)].offset : text.length;
+            const found = end === -1 ? null : jsonSpans(text.slice(offset, to), patterns);
+            if (found) { flushFree(offset); spans.push(...shift(found, offset)); i = end; continue; }
+        }
+        if (freeFrom === -1) freeFrom = offset;
+        i++;
+    }
+    flushFree(text.length);
+    return spans;
+}
+
+const analysis = (text, spans) => (spans && spans.length ? renderSpans(text, spans) : null);
+
+/** Full analysis (tables + JSON + free text). Null when nothing is found. */
+export function analyzeStructuredBlocks(text, patterns = null) {
+    return analysis(text, collectDocumentSpans(text, patterns));
+}
+
+/** The whole text is ONE table; null otherwise. */
+export function analyzeStructured(text, patterns = null) {
+    return detectStructured(text) ? analyzeStructuredBlocks(text, patterns) : null;
+}
+
+/** The whole text is JSON with something recognisable in it; null otherwise. */
+export function analyzeJson(text, patterns = null) {
+    return text ? analysis(text, jsonSpans(text, patterns)) : null;
 }

@@ -17,12 +17,10 @@
  * Guerrero" wins over the partial "[PERSONA_ES_1] Dioses Guerrero".
  */
 
-import { buildRegex } from '../data/patterns.js';
-import { confusableFold, execOnTextAndTwin } from './utils.js';
-import { passesValidation } from './validators.js';
-import { regexConfidencePct } from './scoring.js';
+import { createTokenizer, riskLevel } from './matcher.js';
+import { collectDocumentSpans } from './detector.js';
+import { confidencePct, regexConfidencePct } from './scoring.js';
 import { TOKEN_LABELS, PCI_TOKEN_BASES, labelForBase } from './labels.js';
-import { scanEntities } from './entityScanner.js';
 
 export const CORRECTION_ACTIONS = Object.freeze({
     CREATE: 'create',
@@ -36,11 +34,6 @@ export const CORRECTION_ACTIONS = Object.freeze({
 export const SUPPRESS_ACTIONS = new Set([CORRECTION_ACTIONS.IGNORE, CORRECTION_ACTIONS.PROTECT]);
 
 // ── Normalisation helpers ───────────────────────────────────
-
-/** Loose value key so "Juan  Pérez" and "juan pérez " collapse to one entity. */
-export function normalizeValue(v) {
-    return String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
 
 /** Turns any user input (`[DNI_3]`, `dni`, `DNI_N`) into a clean token base. */
 export function normalizeTokenBase(value) {
@@ -94,8 +87,8 @@ export function applyCorrections(text, activePatterns, corrections = []) {
     // could punch a token INTO a protected phrase — "dividing" it, spec point 7).
     const forcedSpans = dedupeByPriority(forced).filter(s => !ignores.some(r => overlaps(s, r)));
 
-    // 2) Auto-matches over the same ORIGINAL text.
-    const auto = collectAutoMatches(safeText, activePatterns);
+    // 2) Auto-matches (tables, JSON and free text) over the same ORIGINAL text.
+    const auto = collectDocumentSpans(safeText, activePatterns);
 
     // 3) Corrections win: drop any auto-match overlapping a forced/suppress range.
     const reserved = [...forcedSpans, ...ignores];
@@ -110,21 +103,10 @@ export function applyCorrections(text, activePatterns, corrections = []) {
     // 5) Assign tokens consistently (same entity → same token, shared counters).
     //    Capture each span's BASE first — span.token gets overwritten with the
     //    bracketed token below, so rows must read span.base, not span.token.
-    const entityMap  = new Map();
-    const counterMap = new Map();
-    const restoreMap = {};
+    const { tokenFor, restoreMap } = createTokenizer(safeText);
     for (const span of spans) {
-        const base = span.manual ? span.base : span.token;
-        span.base  = base;
-        const key  = `${base}|${normalizeValue(span.text)}`;
-        if (!entityMap.has(key)) {
-            const n = (counterMap.get(base) || 0) + 1;
-            counterMap.set(base, n);
-            const token = `[${base}_${n}]`;
-            entityMap.set(key, token);
-            restoreMap[token] = span.text;
-        }
-        span.token = entityMap.get(key);
+        span.base  = span.manual ? span.base : span.token;
+        span.token = tokenFor(span.base, span.text);
     }
 
     // 6) Build the clean text in one pass + project the rows.
@@ -159,8 +141,12 @@ function rowFromSpan(span) {
         type:       labelForBase(base),
         risk:       isPci ? 'ALTO' : (span.manual ? 'ALTO' : 'MEDIO'),
         source:     span.manual ? 'Manual' : 'Auto',
-        confidence: span.manual ? 100 : regexConfidencePct({ id: span.id, validator: span.validator, text: span.text }),
-        reason:     span.manual ? reasonForAction(span.action) : `Patrón activo: ${span.name}`,
+        confidence: span.manual ? 100
+            : span.structured ? confidencePct({ source: 'structure' })
+            : regexConfidencePct({ id: span.id, validator: span.validator, text: span.text }),
+        reason:     span.manual ? reasonForAction(span.action)
+            : span.structured ? `Columna reconocida: ${span.column}`
+            : `Patrón activo: ${span.name}`,
     };
 }
 
@@ -181,50 +167,8 @@ function statsFromSpans(spans) {
         const label = labelForBase(base);
         stats.byPattern[label] = (stats.byPattern[label] || 0) + 1;
     }
-    stats.riskLevel = stats.total === 0 ? 'none'
-        : stats.total <= 1 ? 'low'
-        : stats.total <= 4 ? 'medium' : 'high';
+    stats.riskLevel = riskLevel(stats.total);
     return stats;
-}
-
-// ── Auto-match collection (same semantics as audit/sanitize) ─
-
-function collectAutoMatches(text, patterns) {
-    const raw  = [];
-    const twin = confusableFold(text);
-    for (const pattern of (patterns || [])) {
-        if (!pattern.enabled) continue;
-        const regex = buildRegex(pattern);
-        for (const hit of execOnTextAndTwin(regex, text, twin)) {
-            if (!passesValidation(pattern, hit.text)) continue;
-            raw.push({
-                start: hit.start,
-                end:   hit.end,
-                text:  hit.text,
-                token: pattern.token,
-                type:  pattern.type,
-                name:  pattern.name,
-                label: pattern.label,
-                id:    pattern.id,
-                validator: pattern.validator,
-            });
-        }
-    }
-    for (const hit of scanEntities(text)) {
-        raw.push({
-            start: hit.start, end: hit.end, text: hit.text,
-            token: hit.token, type: hit.type,
-            name: hit.name, label: hit.label, id: hit.id,
-        });
-    }
-
-    raw.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
-    const out = [];
-    let cursor = 0;
-    for (const m of raw) {
-        if (m.start >= cursor) { out.push(m); cursor = m.end; }
-    }
-    return out;
 }
 
 // ── Geometry helpers ────────────────────────────────────────

@@ -36,6 +36,11 @@
     "legend_pii": "Personnel",
     "legend_pci": "Financier",
     "legend_token": "Jeton",
+    "review_warning": "⚠️ Relisez le texte avant de le coller dans une IA : une donnée peut échapper.",
+    "history_save": "Enregistrer mes textes originaux sur cet appareil",
+    "history_save_hint": "Désactivé : le brouillon et l'historique disparaissent à la fermeture de l'onglet. Activé : ils sont stockés ici, sans chiffrement.",
+    "toast_history_on": "Historique activé : vos textes sont enregistrés sur cet appareil.",
+    "toast_history_off": "Historique désactivé et effacé de cet appareil.",
     "history_title": "Conversations recentes",
     "history_clear": "Effacer les conversations",
     "history_empty": "Aucune conversation assainie pour le moment.",
@@ -68,6 +73,8 @@
     "toast_cleared": "Tout effacé.",
     "toast_undo": "Action annulée.",
     "toast_copied": "Résultat copié dans le presse-papiers.",
+    "toast_copied_full": "Le rapport complet contient les données originales : ne le collez pas dans une IA.",
+    "toast_entities_failed": "Le dictionnaire des noms ne s’est pas chargé : rechargez la page, les noms ne seront pas masqués.",
     "toast_copy_fail": "Impossible de copier. Sélectionnez le texte manuellement.",
     "toast_exported": "Exporté sous {filename}",
     "toast_imported": "Fichier \"{name}\" chargé.",
@@ -525,8 +532,8 @@
       "label": "Pays en graphie native par dictionnaire"
     },
     "phone_be_national": {
-      "name": "Telephone BE par contexte",
-      "label": "Numero de telephone belge avec etiquette"
+      "name": "Téléphone national (0…)",
+      "label": "Téléphone national belge, français, néerlandais ou britannique"
     },
     "address_be_street_context": {
       "name": "Adresse BE/NL/EN par etiquette",

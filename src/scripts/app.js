@@ -8,14 +8,15 @@
 import { CONFIG }               from '../config/config.js';
 import { DEFAULT_PATTERNS, PATTERN_GROUPS, validateRegexStr, generatePatternId } from '../data/patterns.js';
 import { initI18n, setLanguage, t, tPattern, tGroup, getAvailableLanguages, getCurrentLang } from './i18n.js';
-import { initEntityScanner } from './entityScanner.js';
-import { auditText }            from './audit.js';
-import { analyzeStructured, analyzeStructuredBlocks, analyzeJson } from './detector.js';
+import { initEntityScanner, isEntityScannerReady } from './entityScanner.js';
+import { analyzeStructuredBlocks } from './detector.js';
+import { TOKEN_RE, emptyStats }  from './matcher.js';
 import { sanitizeText }         from './sanitize.js';
 import { buildAnonymizationReport } from './report.js';
 import { suggestExpansion, suggestTokenBase, normalizeTokenBase, generalizeToRegex, CORRECTION_ACTIONS } from './corrections.js';
 import { MANUAL_TOKEN_OPTIONS, labelForBase, PCI_TOKEN_BASES } from './labels.js';
 import { restore, findPlaceholders } from './privacy.js';
+import { textStore }            from './textStore.js';
 import { downloadTextFile, readFileAsText, storage, debounce, timestamp, cleanPromptFormatting } from './utils.js';
 import {
     initTheme, toggleTheme,
@@ -78,11 +79,13 @@ const liveAudit = debounce(() => {
 document.addEventListener('DOMContentLoaded', init);
 
 async function init() {
-    // i18n MUST load first — all subsequent renders depend on it
-    await initI18n();
+    // Both MUST load before any text is processed: renders need the strings, and
+    // sanitizing without the dictionary would let names through unnoticed.
+    await Promise.all([initI18n(), initEntityScanner()]);
     document.title = t('title') + ' — Simulador DLP';
-    initEntityScanner().catch(() => {}); // non-blocking; app works without it
+    if (!isEntityScannerReady()) showToast(t('toast_entities_failed'), 'error');
 
+    textStore.init();             // forget texts saved without the user's consent
     initTheme();
     loadPatterns();
     loadHistory();
@@ -142,12 +145,21 @@ function saveManualRules() {
 }
 
 function loadHistory() {
-    const saved = storage.getJSON(CONFIG.STORAGE.HISTORY);
-    state.history = Array.isArray(saved) ? saved.slice(0, CONFIG.MAX_HISTORY_ITEMS) : [];
+    state.history = textStore.loadHistory();
+    const toggle = document.getElementById('historySave');
+    if (toggle) toggle.checked = textStore.isOn();
 }
 
-function saveHistory() {
-    storage.setJSON(CONFIG.STORAGE.HISTORY, state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS));
+// Off: washed texts live in memory until the tab closes. On: also on the device.
+function handleHistorySaveToggle(e) {
+    const on = !!e.target.checked;
+    autoSave.cancel();
+    textStore.setOn(on);
+    if (on) {
+        textStore.saveHistory(state.history);
+        textStore.saveDraft(getInput());
+    }
+    showToast(t(on ? 'toast_history_on' : 'toast_history_off'), 'info');
 }
 
 function rememberConversation(entry) {
@@ -160,7 +172,7 @@ function rememberConversation(entry) {
         next,
         ...state.history.filter(item => item.cleanText !== next.cleanText || item.input !== next.input),
     ].slice(0, CONFIG.MAX_HISTORY_ITEMS);
-    saveHistory();
+    textStore.saveHistory(state.history);
     renderHistory();
 }
 
@@ -243,22 +255,12 @@ function renderAuditPreview(text) {
         hideStats();
         state.lastStats = null;
         setWorkflowStep(1);
-        return { total: 0, pii: 0, pci: 0, riskLevel: 'none', byPattern: {} };
+        return emptyStats();
     }
 
-    // Structured input (JSON, then CSV) anonymizes by key/column; free text uses
-    // regex. analyzeStructuredBlocks(text, active) unions all three so mixed
-    // blobs (prose + embedded CSV/JSON) get full coverage, not either/or.
-    const active = getActivePatterns();
-    const structured = analyzeJson(text) || analyzeStructured(text) || analyzeStructuredBlocks(text, active);
-    const fallback = auditText(text, active);
-    let html, stats;
-    if (structured && structured.stats.total >= fallback.stats.total) {
-        html  = structured.auditHtml;
-        stats = structured.stats;
-    } else {
-        ({ html, stats } = fallback);
-    }
+    const found = analyzeStructuredBlocks(text, getActivePatterns());
+    const html  = found ? found.auditHtml : escFallback(text);
+    const stats = found ? found.stats : emptyStats();
 
     if (html !== _lastAuditHtml) {
         _lastAuditHtml = html;
@@ -324,7 +326,7 @@ function handleSanitize() {
     state.tokenRows     = rows || [];
     state.cleanText     = cleanText || '';
     setOutputButtonsEnabled(true);
-    showGateway(replacements > 0 ? sanitized : '', replacements > 0);
+    showGateway(replacements > 0 ? state.cleanText : '', replacements > 0);
     renderTokenMapPanel();
 
     state.lastStats = stats;
@@ -363,9 +365,15 @@ function handleClear() {
     const prev = getInput();
     if (prev) { state.undoSnapshot = prev; setUndoEnabled(true); }
     setInput('');
+    // "Limpiar" must also forget the copy kept on this device.
+    autoSave.cancel();
+    textStore.forgetDraft();
     setResultHtml('');
     hideFindingsNav();
     hideGateway();
+    hideTokenMap();
+    state.cleanText = '';
+    state.tokenRows = [];
     setOutputButtonsEnabled(false);
     hideStats();
     state.lastStats = null;
@@ -405,7 +413,7 @@ function restoreHistoryEntry(entry) {
     state.tokenRows = entry.rows || [];
     state.lastStats = entry.stats || null;
     setOutputButtonsEnabled(!!state.lastSanitized);
-    showGateway(state.lastSanitized, !!Object.keys(state.restoreMap).length);
+    showGateway(state.cleanText || state.lastSanitized, !!Object.keys(state.restoreMap).length);
     renderTokenMapPanel();
     if (state.lastStats) renderStats(state.lastStats);
     else hideStats();
@@ -428,15 +436,17 @@ function handleCopy() {
 function handleCopyFull() {
     if (!state.lastSanitized) return;
     navigator.clipboard.writeText(state.lastSanitized)
-        .then(() => showToast(t('toast_copied'), 'success'))
+        .then(() => showToast(t('toast_copied_full'), 'warning'))
         .catch(() => showToast(t('toast_copy_fail'), 'error'));
 }
 
+// The report lists every ORIGINAL value, so only the clean text is exported here.
 function handleExport() {
-    if (!state.lastSanitized) return;
+    const text = state.cleanText || state.lastSanitized;
+    if (!text) return;
     const date     = new Date().toISOString().slice(0, 10);
     const filename = `prompt-sanitizado-${date}.txt`;
-    downloadTextFile(filename, state.lastSanitized);
+    downloadTextFile(filename, text);
     showToast(t('toast_exported', { filename }), 'success');
 }
 
@@ -529,7 +539,7 @@ function handleRestore() {
     // FASE 5 — re-scan the LLM response for RAW sensitive data (leaked or
     // invented). Strip placeholders first so tokens aren't scanned themselves.
     const active    = getActivePatterns();
-    const stripped  = text.replace(/\[[A-Z_]+_\d+\]/g, ' ');
+    const stripped  = text.replace(TOKEN_RE, ' ');
     const invented  = Object.values(sanitizeText(stripped, active).restoreMap);
 
     if (output) {
@@ -552,7 +562,7 @@ function handleRestore() {
 }
 
 function handleCopySafe() {
-    const safe = state.lastSanitized;
+    const safe = state.cleanText;   // never the report: it lists the original values
     if (!safe) { showToast(t('toast_restore_empty'), 'warning'); return; }
     navigator.clipboard?.writeText(safe)
         .then(() => showToast(t('toast_copied'), 'success'))
@@ -648,7 +658,7 @@ function handleOutputMouseUp(e) {
 
     // Derive the base from the first token in the selection (so "extend" keeps the
     // same type); otherwise guess it from the value.
-    const tokMatch = raw.match(/\[([A-Z_]+)_\d+\]/);
+    const tokMatch = raw.match(/\[([A-Z0-9_]+)_\d+\]/);
     const base   = tokMatch ? normalizeTokenBase(tokMatch[1]) : suggestTokenBase(original);
     const action = tokMatch ? CORRECTION_ACTIONS.EXTEND : CORRECTION_ACTIONS.CREATE;
 
@@ -661,7 +671,7 @@ function handleOutputMouseUp(e) {
 function reconstructFromOutput(text) {
     const map = state.restoreMap || {};
     return String(text || '')
-        .replace(/\[[A-Z_]+_\d+\]/g, tok => (map[tok] != null ? map[tok] : tok))
+        .replace(TOKEN_RE, tok => (map[tok] != null ? map[tok] : tok))
         .trim();
 }
 
@@ -863,7 +873,7 @@ function snippetAround(text, needle, isAfter = false) {
     const safe = String(text || '');
     let idx = safe.indexOf(needle);
     if (idx === -1 && isAfter) {
-        const tok = safe.match(/\[[A-Z_]+_\d+\]/);   // after a correction the value becomes a token
+        const tok = safe.match(/\[[A-Z0-9_]+_\d+\]/);   // after a correction the value becomes a token
         if (tok) idx = tok.index;
     }
     if (idx === -1) return '';
@@ -1470,12 +1480,12 @@ document.addEventListener('languagechange', () => {
 // ── Auto-save ───────────────────────────────────────────────
 
 const autoSave = debounce((text) => {
-    storage.set(CONFIG.STORAGE.INPUT_TEXT, text);
+    textStore.saveDraft(text);
 }, CONFIG.AUTO_SAVE_DEBOUNCE);
 
 function restoreAutoSave() {
-    const saved = storage.get(CONFIG.STORAGE.INPUT_TEXT);
-    if (saved && saved.trim()) setInput(saved);
+    const saved = textStore.loadDraft();
+    if (saved.trim()) setInput(saved);
 }
 
 // ── Event bindings ──────────────────────────────────────────
@@ -1629,10 +1639,12 @@ function bindEvents() {
     // Custom pattern form
     document.getElementById('patternAddForm')?.addEventListener('submit', handleAddPattern);
 
+    on('historySave', 'change', handleHistorySaveToggle);
+
     // Clear history
     on('clearHistoryBtn', 'click', () => {
         state.history = [];
-        storage.remove(CONFIG.STORAGE.HISTORY);
+        textStore.forgetHistory();
         clearHistoryPanel();
         showToast(t('toast_history_cleared'), 'info');
     });

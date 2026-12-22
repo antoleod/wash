@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- The privacy promise, enforced by the browser: no request may leave this origin. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
     <meta name="description" content="Simulador DLP educativo para detección y sanitización de datos sensibles en prompts de IA">
     <meta name="author" content="Pedro D. Alcalá R.">
     <title>La Lavadora de Datos — Simulador DLP</title>
@@ -506,6 +508,7 @@
                         </button>
                     </div>
                 </div>
+                <p class="review-warning" data-i18n="review_warning">⚠️ Revisa el texto antes de pegarlo en una IA: puede escaparse algún dato.</p>
                 <!-- Findings navigator -->
                 <div class="findings-nav" id="findingsNav" role="group" aria-label="Navegador de datos sensibles" hidden>
                     <span class="findings-nav-label">
@@ -557,6 +560,7 @@
                         </button>
                     </div>
                 </div>
+                <p class="review-warning" data-i18n="review_warning">⚠️ Revisa el texto antes de pegarlo en una IA: puede escaparse algún dato.</p>
                 <p class="gateway-hint" data-i18n="restore_hint">Pega la respuesta de tu LLM (con los tokens) para recuperar los valores originales.</p>
                 <textarea
                     id="restoreInput"
@@ -625,6 +629,11 @@
                     <svg class="icon icon-sm" aria-hidden="true"><use href="#ic-trash"/></svg>
                 </button>
             </div>
+            <label class="history-save">
+                <input type="checkbox" id="historySave" role="switch" aria-describedby="historySaveHint">
+                <span data-i18n="history_save">Guardar mis textos originales en este dispositivo</span>
+            </label>
+            <p class="history-save-hint" id="historySaveHint" data-i18n="history_save_hint">Apagado: el borrador y el historial desaparecen al cerrar la pestaña. Encendido: se guardan aquí sin cifrar.</p>
             <ol class="history-list" id="historyList" aria-label="Lista cronológica de acciones. Haz clic en una para restaurar ese estado."></ol>
         </section>
 
@@ -1015,7 +1024,7 @@
 <script type="module" src="src/scripts/app.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* works without it, only not offline */ });
 }
 </script>
 </body>

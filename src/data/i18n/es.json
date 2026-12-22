@@ -36,6 +36,11 @@
     "legend_pii": "Personal",
     "legend_pci": "Financiero",
     "legend_token": "Token",
+    "review_warning": "⚠️ Revisa el texto antes de pegarlo en una IA: puede escaparse algún dato.",
+    "history_save": "Guardar mis textos originales en este dispositivo",
+    "history_save_hint": "Apagado: el borrador y el historial desaparecen al cerrar la pestaña. Encendido: se guardan aquí sin cifrar.",
+    "toast_history_on": "Historial activado: tus textos se guardan en este dispositivo.",
+    "toast_history_off": "Historial desactivado y borrado de este dispositivo.",
     "history_title": "Ultimas conversaciones",
     "history_clear": "Limpiar conversaciones",
     "history_empty": "No hay conversaciones limpiadas todavia.",
@@ -68,6 +73,8 @@
     "toast_cleared": "Todo limpiado.",
     "toast_undo": "Acción deshecha.",
     "toast_copied": "Resultado copiado al portapapeles.",
+    "toast_copied_full": "El informe completo lleva los datos originales: no lo pegues en una IA.",
+    "toast_entities_failed": "No se cargó el diccionario de nombres: recarga la página, los nombres no se ocultarán.",
     "toast_copy_fail": "No se pudo copiar. Selecciona el texto manualmente.",
     "toast_exported": "Exportado como {filename}",
     "toast_imported": "Archivo \"{name}\" cargado.",
@@ -525,8 +532,8 @@
       "label": "País en grafía nativa por diccionario"
     },
     "phone_be_national": {
-      "name": "Telefono BE por contexto",
-      "label": "Numero de telefono belga con etiqueta"
+      "name": "Teléfono nacional (0…)",
+      "label": "Teléfono nacional belga, francés, neerlandés o británico"
     },
     "address_be_street_context": {
       "name": "Direccion BE/NL/EN por etiqueta",

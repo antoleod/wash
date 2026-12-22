@@ -36,6 +36,11 @@
     "legend_pii": "Personal",
     "legend_pci": "Financial",
     "legend_token": "Token",
+    "review_warning": "⚠️ Check the text before pasting it into an AI: some data may slip through.",
+    "history_save": "Save my original texts on this device",
+    "history_save_hint": "Off: the draft and history disappear when you close the tab. On: they are stored here, unencrypted.",
+    "toast_history_on": "History on: your texts are saved on this device.",
+    "toast_history_off": "History off and deleted from this device.",
     "history_title": "Recent conversations",
     "history_clear": "Clear conversations",
     "history_empty": "No sanitized conversations yet.",
@@ -68,6 +73,8 @@
     "toast_cleared": "Everything cleared.",
     "toast_undo": "Action undone.",
     "toast_copied": "Result copied to clipboard.",
+    "toast_copied_full": "The full report contains the original data: do not paste it into an AI.",
+    "toast_entities_failed": "The name dictionary did not load: reload the page, names will not be hidden.",
     "toast_copy_fail": "Could not copy. Please select the text manually.",
     "toast_exported": "Exported as {filename}",
     "toast_imported": "File \"{name}\" loaded.",
@@ -525,8 +532,8 @@
       "label": "Country in native spelling by dictionary"
     },
     "phone_be_national": {
-      "name": "Belgian phone by context",
-      "label": "Belgian phone number with label"
+      "name": "National phone (0…)",
+      "label": "Belgian, French, Dutch or UK national phone"
     },
     "address_be_street_context": {
       "name": "BE/NL/EN address by label",
