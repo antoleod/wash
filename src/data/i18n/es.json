@@ -4,6 +4,7 @@
   "dir": "ltr",
   "ui": {
     "title": "La Lavadora de Datos",
+    "page_title": "La Lavadora de Datos: oculta datos personales antes de usar una IA",
     "subtitle": "Sandbox de DLP y Sanitización para Prompts de IA",
     "instructions": "Pegue texto con datos sensibles (ficticios) en el panel izquierdo. Use <strong>Auditar</strong> para detectar riesgos y <strong>Sanitizar</strong> para tokenización automática antes de enviar a una IA.",
     "btn_clear": "Limpiar",

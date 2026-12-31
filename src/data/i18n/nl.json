@@ -4,6 +4,7 @@
   "dir": "ltr",
   "ui": {
     "title": "De Datawasser",
+    "page_title": "De Datawasser: verberg persoonsgegevens voordat je AI gebruikt",
     "subtitle": "DLP-sandbox en Prompt-sanitisatie voor AI",
     "instructions": "Plak tekst met (fictieve) gevoelige gegevens in het linker paneel. Gebruik <strong>Controleren</strong> om risico's te detecteren en <strong>Opschonen</strong> voor automatische tokenisatie vóór het verzenden naar een AI.",
     "btn_clear": "Wissen",

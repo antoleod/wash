@@ -4,6 +4,7 @@
   "dir": "ltr",
   "ui": {
     "title": "The Data Washer",
+    "page_title": "The Data Washer: hide personal data before using an AI",
     "subtitle": "DLP Sandbox & Prompt Sanitization for AI",
     "instructions": "Paste text with (fictional) sensitive data into the left panel. Use <strong>Audit</strong> to detect risks and <strong>Sanitize</strong> for automatic tokenization before sending to an AI.",
     "btn_clear": "Clear",

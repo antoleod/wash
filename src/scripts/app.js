@@ -82,7 +82,7 @@ async function init() {
     // Both MUST load before any text is processed: renders need the strings, and
     // sanitizing without the dictionary would let names through unnoticed.
     await Promise.all([initI18n(), initEntityScanner()]);
-    document.title = t('title') + ' — Simulador DLP';
+    document.title = t('page_title');
     if (!isEntityScannerReady()) showToast(t('toast_entities_failed'), 'error');
 
     textStore.init();             // forget texts saved without the user's consent
@@ -1455,7 +1455,7 @@ function renderLanguageSelector() {
 
 // Re-render UI on language change
 document.addEventListener('languagechange', () => {
-    document.title = t('title') + ' — Simulador DLP';
+    document.title = t('page_title');
     const resultEl = document.getElementById('resultBox');
     if (resultEl && (resultEl.querySelector('.placeholder') || resultEl.querySelector('.result-empty-state'))) {
         setResultHtml('');
